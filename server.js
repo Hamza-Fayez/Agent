@@ -661,13 +661,13 @@ async function handleAdmin(req,res,pathname,url){
       const from=meta.collections.find(c=>c.id===b.sourceCollection);
       const to=meta.collections.find(c=>c.id===b.destinationCollection);
       if(!from||!to)return json(res,404,{error:'Folder not found'});
-      if(from===to||from.systemRole==='home_slideshow'||to.systemRole)
+      if(from===to||to.systemRole)
         return json(res,400,{error:'Choose a different work album'});
       const selected=new Set(ids);
       const moving=from.items.filter(i=>selected.has(i.id));
       if(ids.some(id=>!from.items.some(i=>i.id===id)&&!to.items.some(i=>i.id===id)))
         return json(res,409,{error:'Items changed; refresh and try again'});
-      if(moving.some(i=>i.shared||to.items.some(t=>t.id===i.id)))
+      if(moving.some(i=>to.items.some(t=>t.id===i.id||t.key===i.key||(i.sha256&&t.sha256===i.sha256))))
         return json(res,409,{error:'Duplicate or shared item'});
       const featured=new Set([meta.home?.heroVideoId,...(meta.home?.videoIds||[])]);
       if(moving.some(i=>featured.has(i.id)))
@@ -675,8 +675,17 @@ async function handleAdmin(req,res,pathname,url){
       if(!moving.length)return json(res,200,{ok:true,moved:0,alreadyMoved:ids.length});
       const backupKey='aml-suabhi/backups/pre-item-move-'+new Date().toISOString().replace(/[:.]/g,'-')+'-'+crypto.randomBytes(4).toString('hex')+'.json';
       await s3.send(new PutObjectCommand({Bucket:BUCKET,Key:backupKey,Body:JSON.stringify(meta),ContentType:'application/json',CacheControl:'no-cache'}));
+      // Shared slideshow images need independent storage ownership in work albums.
+      const transferred=[];
+      for(const item of moving){
+        if(!item.shared){transferred.push(item);continue}
+        const obj=await s3.send(new GetObjectCommand({Bucket:BUCKET,Key:item.key}));
+        const key=MEDIA_PREFIX+to.id+'/'+crypto.randomUUID()+path.extname(item.key);
+        await new Upload({client:s3,params:{Bucket:BUCKET,Key:key,Body:obj.Body,ContentType:obj.ContentType||'application/octet-stream',CacheControl:'public,max-age=31536000,immutable'}}).done();
+        const copy={...item,key};delete copy.shared;delete copy.sourceCollectionId;transferred.push(copy);
+      }
       from.items=from.items.filter(i=>!selected.has(i.id));
-      to.items.push(...moving);
+      to.items.push(...transferred);
       if(selected.has(from.cover))from.cover=from.items.find(i=>i.type==='image')?.id||from.items[0]?.id||null;
       if(!to.cover)to.cover=to.items[0]?.id||null;
       await writeMeta(meta);
