@@ -308,20 +308,20 @@ function withMetaLock(fn){
   metaLockTail=run.then(()=>{},()=>{});
   return run;
 }
-async function applyToLibraryVideo(itemId,expectedKey,apply){
+async function applyToVideo(itemId,expectedKey,apply,libraryOnly=false){
   return withMetaLock(async()=>{
     const fresh=await readMeta();
-    const it=(videoLibraryOf(fresh)?.items||[]).find(i=>i.id===itemId&&i.type==='video');
+    const items=libraryOnly?(videoLibraryOf(fresh)?.items||[]):fresh.collections.flatMap(c=>c.items||[]);
+    const it=items.find(i=>i.id===itemId&&i.type==='video');
     if(!it||(expectedKey&&it.key!==expectedKey))return null;
     apply(it);
     await writeMeta(fresh);
     return it;
   });
 }
+function applyToLibraryVideo(itemId,expectedKey,apply){return applyToVideo(itemId,expectedKey,apply,true)}
 async function ensureVideoPosters(){
   const snapshot=await readMeta();
-  const library=videoLibraryOf(snapshot);
-  if(!library)return;
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'aml-posters-'));
   let generated=0,existing=0,skipped=0;
   const failed=[];
@@ -329,7 +329,7 @@ async function ensureVideoPosters(){
   const home=snapshot.home||HOME_DEFAULTS;
   const priority=[home.heroVideoId,...(home.videoIds||[])];
   const rank=id=>{const i=priority.indexOf(id);return i<0?priority.length:i};
-  const queue=(library.items||[]).filter(i=>i.type==='video').sort((a,b)=>rank(a.id)-rank(b.id));
+  const queue=snapshot.collections.flatMap(c=>c.items||[]).filter(i=>i.type==='video').sort((a,b)=>rank(a.id)-rank(b.id));
   try{
     for(const item of queue){
       const curated=CURATED_POSTER_TIMES[item.id];
@@ -340,12 +340,12 @@ async function ensureVideoPosters(){
         const legacyKey=POSTER_PREFIX+item.id+'.jpg';
         let exists=false;
         try{await s3.send(new HeadObjectCommand({Bucket:BUCKET,Key:legacyKey}));exists=true}catch{}
-        if(exists){await applyToLibraryVideo(item.id,item.key,it=>{if(!it.posterKey)it.posterKey=legacyKey});existing++;continue}
+        if(exists){await applyToVideo(item.id,item.key,it=>{if(!it.posterKey)it.posterKey=legacyKey});existing++;continue}
       }
       try{
         const r=await renderPosterFrame(item,curated,dir);
         // Persist each poster as soon as it is ready, against fresh metadata, so nothing else is overwritten.
-        const applied=await applyToLibraryVideo(item.id,item.key,it=>{it.posterKey=r.posterKey;it.posterSecond=r.second;if(r.duration)it.duration=Math.round(r.duration*100)/100});
+        const applied=await applyToVideo(item.id,item.key,it=>{it.posterKey=r.posterKey;it.posterSecond=r.second;if(r.duration)it.duration=Math.round(r.duration*100)/100});
         if(applied)generated++;
         else{skipped++;try{await s3.send(new DeleteObjectCommand({Bucket:BUCKET,Key:r.posterKey}))}catch{}}
       }catch(e){failed.push({id:item.id,error:e?.message||String(e)})}
@@ -466,8 +466,7 @@ async function ensureCuratedEnhancements(){
 }
 async function regeneratePoster(itemId,second){
   const meta=await readMeta();
-  const library=videoLibraryOf(meta);
-  const item=(library?.items||[]).find(i=>i.id===itemId&&i.type==='video');
+  const item=meta.collections.flatMap(c=>c.items||[]).find(i=>i.id===itemId&&i.type==='video');
   if(!item)return null;
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'aml-posters-'));
   try{
