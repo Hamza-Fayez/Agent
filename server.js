@@ -669,6 +669,7 @@ async function handleAdmin(req,res,pathname,url){
         return json(res,409,{error:'Items changed; refresh and try again'});
       if(moving.some(i=>to.items.some(t=>t.id===i.id||t.key===i.key||(i.sha256&&t.sha256===i.sha256))))
         return json(res,409,{error:'Duplicate or shared item'});
+      if(moving.some(i=>i.type==='video'&&isEnhancing(i.id)))return json(res,409,{error:'Wait until video processing finishes'});
       const featured=new Set([meta.home?.heroVideoId,...(meta.home?.videoIds||[])]);
       if(moving.some(i=>featured.has(i.id)))
         return json(res,409,{error:'Remove the video from homepage selections before moving it'});

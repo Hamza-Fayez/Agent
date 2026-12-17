@@ -446,10 +446,10 @@ function openEditor(id,scroll=true){
   grid.innerHTML=current.items.map(i=>{
     const isCover=current.cover&&current.cover.id===i.id;
     const coverBtn=(i.type==='image'&&!system)?'<button class="chip '+(isCover?'on':'')+'" data-cover="'+i.id+'" type="button">'+(isCover?'الغلاف الحالي':'تعيين غلاف')+'</button>':(i.type==='video'&&isVideos&&!i.processing)?'<button class="chip" data-rotate="'+i.id+'" type="button">تدوير</button>':'<span></span>';
-    return '<article class="media '+(isCover?'isCover':'')+'" data-preview="'+i.id+'">'+thumb(i)+(i.processing?'<div class="busy"><div><i></i>جارٍ تجهيز الفيديو…</div></div>':'')+'<span class="mediaType">'+(i.type==='video'?'فيديو':'صورة')+'</span><div class="mediaTools">'+coverBtn+(i.type==='image'?'<button class="chip" data-move="'+esc(i.id)+'" type="button">نقل</button>':'')+'<button class="chip red" data-del="'+i.id+'" type="button">حذف</button></div></article>';
+    return '<article class="media '+(isCover?'isCover':'')+'" data-preview="'+i.id+'">'+thumb(i)+(i.processing?'<div class="busy"><div><i></i>جارٍ تجهيز الفيديو…</div></div>':'')+'<span class="mediaType">'+(i.type==='video'?'فيديو':'صورة')+'</span><div class="mediaTools">'+coverBtn+'<button class="chip" data-move="'+esc(i.id)+'" type="button"'+(i.processing?' disabled':'')+'>نقل</button>'+'<button class="chip red" data-del="'+i.id+'" type="button">حذف</button></div></article>';
   }).join('')||'<div class="empty">المجلد فارغ — أضيفي ملفات.</div>';
-  $('[data-move]',grid).forEach(b=>b.onclick=e=>{e.stopPropagation();openMove(current.id,b.dataset.move)});
-  $('[data-rotate]',grid).forEach(b=>b.onclick=e=>{e.stopPropagation();const item=current.items.find(i=>i.id===b.dataset.rotate);if(item)openRotate(item)});
+  $$('[data-move]',grid).forEach(b=>b.onclick=e=>{e.stopPropagation();openMove(current.id,b.dataset.move)});
+  $$('[data-rotate]',grid).forEach(b=>b.onclick=e=>{e.stopPropagation();const item=current.items.find(i=>i.id===b.dataset.rotate);if(item)openRotate(item)});
   $$('.media',grid).forEach(card=>card.onclick=e=>{if(e.target.closest('button'))return;const item=current.items.find(i=>i.id===card.dataset.preview);if(item)previewItem(item)});
   $$('[data-cover]',grid).forEach(b=>b.onclick=async()=>{const id=current.id;try{await post('/api/admin/cover',{collection:id,item:b.dataset.cover});toast('تم تعيين الغلاف','ok');await load();openEditor(id,false)}catch(e){toast('تعذر التعيين: '+e.message,'bad')}});
   $$('[data-del]',grid).forEach(b=>b.onclick=async()=>{if(!await confirmDialog('حذف الملف؟','سيتم حذف الملف نهائيًا من التخزين.'))return;const id=current.id;try{await api('/api/admin/item?collection='+encodeURIComponent(id)+'&item='+encodeURIComponent(b.dataset.del),{method:'DELETE'});toast('تم الحذف','ok');await load();openEditor(id,false)}catch(e){toast('تعذر الحذف: '+e.message,'bad')}});
@@ -461,7 +461,10 @@ function closeMove(){if(moveBusy)return;$('#moveModal').hidden=true;moveContext=
 function openMove(source,item){
   const destinations=collections.filter(c=>c.id!==source&&!c.systemRole);
   if(!destinations.length){toast('أنشئي ألبومًا آخر أولاً');return}
-  moveContext={source,item};
+  const media=collections.find(c=>c.id===source)?.items.find(i=>i.id===item);if(!media)return;
+  const label=media.type==='video'?'الفيديو':'الصورة';
+  $('#moveTitle').textContent='نقل '+label;$('#moveModal .modalCard > p').textContent='اختاري الألبوم الذي تريدين نقل '+label+' إليه.';
+  moveContext={source,item,label};
   const select=$('#moveDestination');
   select.replaceChildren(...destinations.map(c=>{const option=document.createElement('option');option.value=c.id;option.textContent=folderTitle(c);return option}));
   $('#moveError').hidden=true;$('#moveModal').hidden=false;select.focus();
@@ -475,7 +478,7 @@ $('#moveApply').onclick=async()=>{
   moveBusy=true;$('#moveApply').disabled=true;$('#moveCancel').disabled=true;$('#moveDestination').disabled=true;$('#moveError').hidden=true;
   try{
     await post('/api/admin/move',{sourceCollection:ctx.source,destinationCollection:destination,itemIds:[ctx.item]});
-    $('#moveModal').hidden=true;moveContext=null;toast('تم نقل الصورة','ok');
+    $('#moveModal').hidden=true;moveContext=null;toast('تم نقل '+ctx.label,'ok');
     try{await load();if(current?.id===ctx.source)openEditor(ctx.source,false)}catch{toast('تم النقل، حدّثي الصفحة لعرض التغييرات')}
   }catch(e){$('#moveError').textContent='تعذر النقل: '+e.message;$('#moveError').hidden=false}
   finally{moveBusy=false;$('#moveApply').disabled=false;$('#moveCancel').disabled=false;$('#moveDestination').disabled=false}
